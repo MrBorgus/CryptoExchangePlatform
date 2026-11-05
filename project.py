@@ -1,3 +1,5 @@
+import mysql.connector
+from getpass import getpass
 # Crypto exchange platform
 '''
 Idea of this project is to create a crypto exchange platform where users can register,
