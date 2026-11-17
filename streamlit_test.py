@@ -15,14 +15,21 @@ INSERT INTO Users (Username, UserType, Balance, FeeRate) VALUES
 ('Charlie', 'Standard', 1500.50, 0.0020);
 '''
 import streamlit as st
+import mysql.connector
 
 import db
 from project import CryptoExchange, StandardUser, VipUser
+from validation import validate_connection, validate_user
 
 st.title("CryptoX")
 
 if "users" not in st.session_state:
-    connection = db.get_connection()
+    try:
+        connection = validate_connection(db.get_connection())
+    except (ValueError, mysql.connector.Error) as error:
+        st.error(str(error))
+        st.stop()
+
     cursor = connection.cursor()
     cursor.execute("SELECT Username, UserType, Balance, FeeRate FROM Users")
     rows = cursor.fetchall()
