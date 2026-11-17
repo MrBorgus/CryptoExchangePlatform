@@ -1,14 +1,201 @@
-import mysql.connector
 import os
+import mysql.connector
 from dotenv import load_dotenv
-
 
 load_dotenv()
 
+
 def get_connection():
     return mysql.connector.connect(
-            host='localhost',
-            user='root',
-            password=os.environ["MYSQL_PASSWORD"],
-            database=os.environ["MYSQL_DATABASE"]
+        host=os.getenv("MYSQL_HOST", "localhost"),
+        user=os.getenv("MYSQL_USER", "root"),
+        password=os.getenv("MYSQL_PASSWORD", ""),
+        database=os.getenv("MYSQL_DATABASE", "crypto"),
     )
+
+
+def load_market():
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT Symbol, PriceUSD FROM currencies WHERE Symbol != 'USD';")
+    market = {symbol: float(price) for symbol, price in cursor.fetchall()}
+    cursor.close()
+    conn.close()
+    return market
+
+
+def load_users():
+    from project import StandardUser, VipUser
+
+    conn = get_connection()
+    cursor = conn.cursor(dictionary=True)
+
+    cursor.execute("""
+        SELECT u.UserID, u.Username, u.UserType, w.WalletID, COALESCE(wb.Balance, 0) AS Balance
+        FROM users u
+        JOIN wallets w ON u.UserID = w.UserID
+        LEFT JOIN currencies c ON c.Symbol = 'USD'
+        LEFT JOIN walletbalances wb ON w.WalletID = wb.WalletID AND wb.CurrencyID = c.CurrencyID;
+    """)
+    rows = cursor.fetchall()
+
+    users = {}
+    for r in rows:
+        cls = VipUser if r.get("UserType") == "VIP" else StandardUser
+        user = cls(r["Username"], float(r["Balance"]), user_id=r["UserID"], wallet_id=r["WalletID"])
+
+        cursor.execute("""
+            SELECT c.Symbol, wb.Balance
+            FROM walletbalances wb
+            JOIN currencies c ON wb.CurrencyID = c.CurrencyID
+            WHERE wb.WalletID = %s AND c.Symbol != 'USD' AND wb.Balance > 0;
+        """, (r["WalletID"],))
+        for h in cursor.fetchall():
+            user.holdings[h["Symbol"]] = float(h["Balance"])
+
+        users[r["Username"]] = user
+
+    cursor.close()
+    conn.close()
+    return users
+
+
+def update_cash_balance(wallet_id, amount, is_deposit=True):
+    if amount is None or float(amount) <= 0:
+        raise ValueError("Cash amount must be greater than zero.")
+    conn = get_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute("SELECT CurrencyID FROM currencies WHERE Symbol = 'USD';")
+        usd_id = cursor.fetchone()[0]
+        op = "+" if is_deposit else "-"
+        cursor.execute(
+            f"UPDATE walletbalances SET Balance = Balance {op} %s WHERE WalletID = %s AND CurrencyID = %s;",
+            (amount, wallet_id, usd_id),
+        )
+        conn.commit()
+    except Exception as e:
+        conn.rollback()
+        raise e
+    finally:
+        cursor.close()
+        conn.close()
+
+
+def register_user(username, password, email=None, user_type="Standard", initial_balance=1000.0):
+    conn = get_connection()
+    cursor = conn.cursor()
+    try:
+        if not email:
+            email = f"{username.lower().strip()}@cryptox.com"
+
+        cursor.execute("SELECT UserID FROM users WHERE Username = %s OR Email = %s;", (username, email))
+        if cursor.fetchone():
+            raise ValueError(f"Username '{username}' is already registered.")
+
+        cursor.execute(
+            "INSERT INTO users (Username, Email, Password, UserType) VALUES (%s, %s, %s, %s);",
+            (username, email, password, user_type),
+        )
+        user_id = cursor.lastrowid
+
+        cursor.execute("INSERT INTO wallets (UserID) VALUES (%s);", (user_id,))
+        wallet_id = cursor.lastrowid
+
+        cursor.execute("SELECT CurrencyID FROM currencies WHERE Symbol = 'USD';")
+        usd_id = cursor.fetchone()[0]
+
+        cursor.execute(
+            "INSERT INTO walletbalances (WalletID, CurrencyID, Balance) VALUES (%s, %s, %s);",
+            (wallet_id, usd_id, initial_balance),
+        )
+        conn.commit()
+        return user_id, wallet_id
+    except Exception as e:
+        conn.rollback()
+        raise e
+    finally:
+        cursor.close()
+        conn.close()
+
+
+def authenticate_user(username_or_email, password):
+    conn = get_connection()
+    cursor = conn.cursor(dictionary=True)
+    cursor.execute(
+        "SELECT * FROM users WHERE (Username = %s OR Email = %s) AND Password = %s;",
+        (username_or_email, username_or_email, password),
+    )
+    user = cursor.fetchone()
+    cursor.close()
+    conn.close()
+    return user
+
+
+def record_trade(user_id, wallet_id, coin, side, amount, price, total_usd):
+    if amount is None or float(amount) <= 0:
+        raise ValueError("Trade amount must be greater than zero.")
+    if total_usd is None or float(total_usd) <= 0:
+        raise ValueError("Trade total value must be greater than zero.")
+    conn = get_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute("SELECT CurrencyID, Symbol FROM currencies WHERE Symbol IN ('USD', %s);", (coin,))
+        currency_map = {symbol: cid for cid, symbol in cursor.fetchall()}
+        usd_id = currency_map["USD"]
+        coin_id = currency_map[coin]
+
+        if side == "BUY":
+            cursor.execute(
+                "UPDATE walletbalances SET Balance = Balance - %s WHERE WalletID = %s AND CurrencyID = %s;",
+                (total_usd, wallet_id, usd_id),
+            )
+            cursor.execute("""
+                INSERT INTO walletbalances (WalletID, CurrencyID, Balance)
+                VALUES (%s, %s, %s)
+                ON DUPLICATE KEY UPDATE Balance = Balance + VALUES(Balance);
+            """, (wallet_id, coin_id, amount))
+        else:  # SELL
+            cursor.execute(
+                "UPDATE walletbalances SET Balance = Balance + %s WHERE WalletID = %s AND CurrencyID = %s;",
+                (total_usd, wallet_id, usd_id),
+            )
+            cursor.execute(
+                "UPDATE walletbalances SET Balance = Balance - %s WHERE WalletID = %s AND CurrencyID = %s;",
+                (amount, wallet_id, coin_id),
+            )
+
+        cursor.execute("""
+            INSERT INTO orders (UserID, CurrencyID, OrderType, Status, Amount, Price)
+            VALUES (%s, %s, %s, 'COMPLETED', %s, %s);
+        """, (user_id, coin_id, side, amount, price))
+        order_id = cursor.lastrowid
+
+        cursor.execute("""
+            INSERT INTO trades (OrderID, UserID, CurrencyID, Amount, Price, TotalUSD)
+            VALUES (%s, %s, %s, %s, %s, %s);
+        """, (order_id, user_id, coin_id, amount, price, total_usd))
+
+        conn.commit()
+    except Exception as e:
+        conn.rollback()
+        raise e
+    finally:
+        cursor.close()
+        conn.close()
+
+
+if __name__ == "__main__":
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute("SHOW TABLES;")
+        tables = [t[0] for t in cursor.fetchall()]
+        print("Connected successfully to database:", os.getenv("MYSQL_DATABASE", "crypto"))
+        print("Tables in database:", tables)
+        cursor.close()
+        conn.close()
+        print("Market:", load_market())
+        print("Users:", list(load_users().keys()))
+    except Exception as err:
+        print("Database connection error:", err)
