@@ -1,11 +1,13 @@
 import os
 import mysql.connector
 from dotenv import load_dotenv
+from project import StandardUser, VipUser
 
 load_dotenv()
 
 
 def get_connection():
+    # Open a MySQL connection using environment settings and fallback defaults.
     return mysql.connector.connect(
         host=os.getenv("MYSQL_HOST", "localhost"),
         user=os.getenv("MYSQL_USER", "root"),
@@ -15,6 +17,7 @@ def get_connection():
 
 
 def load_market():
+    # Load cryptocurrency symbols and prices into a dictionary.
     conn = get_connection()
     cursor = conn.cursor()
     cursor.execute("SELECT Symbol, PriceUSD FROM currencies WHERE Symbol != 'USD';")
@@ -25,8 +28,7 @@ def load_market():
 
 
 def load_users():
-    from project import StandardUser, VipUser
-
+    # Rebuild user objects and their positive crypto holdings from database rows.
     conn = get_connection()
     cursor = conn.cursor(dictionary=True)
 
@@ -41,6 +43,7 @@ def load_users():
 
     users = {}
     for r in rows:
+        # Choose the account type based on the stored user role.
         cls = VipUser if r.get("UserType") == "VIP" else StandardUser
         user = cls(r["Username"], float(r["Balance"]), user_id=r["UserID"], wallet_id=r["WalletID"])
 
@@ -61,6 +64,7 @@ def load_users():
 
 
 def update_cash_balance(wallet_id, amount, is_deposit=True):
+    # Add or subtract a positive cash amount from a wallet.
     if amount is None or float(amount) <= 0:
         raise ValueError("Cash amount must be greater than zero.")
     conn = get_connection()
@@ -75,6 +79,7 @@ def update_cash_balance(wallet_id, amount, is_deposit=True):
         )
         conn.commit()
     except Exception as e:
+        # Undo all balance changes if any database operation fails.
         conn.rollback()
         raise e
     finally:
@@ -82,7 +87,8 @@ def update_cash_balance(wallet_id, amount, is_deposit=True):
         conn.close()
 
 
-def register_user(username, password, email=None, user_type="Standard", initial_balance=1000.0):
+def register_user(username, password, email=None, user_type="Standard", initial_balance=0.0):
+    # Create a user, wallet, and starting USD balance in one transaction.
     conn = get_connection()
     cursor = conn.cursor()
     try:
@@ -112,6 +118,7 @@ def register_user(username, password, email=None, user_type="Standard", initial_
         conn.commit()
         return user_id, wallet_id
     except Exception as e:
+        # Roll back account setup if any required insert fails.
         conn.rollback()
         raise e
     finally:
@@ -120,6 +127,7 @@ def register_user(username, password, email=None, user_type="Standard", initial_
 
 
 def authenticate_user(username_or_email, password):
+    # Find an account matching the username or email and password.
     conn = get_connection()
     cursor = conn.cursor(dictionary=True)
     cursor.execute(
@@ -133,6 +141,7 @@ def authenticate_user(username_or_email, password):
 
 
 def record_trade(user_id, wallet_id, coin, side, amount, price, total_usd):
+    # Record a completed buy or sell and update both USD and coin balances.
     if amount is None or float(amount) <= 0:
         raise ValueError("Trade amount must be greater than zero.")
     if total_usd is None or float(total_usd) <= 0:
@@ -145,6 +154,7 @@ def record_trade(user_id, wallet_id, coin, side, amount, price, total_usd):
         usd_id = currency_map["USD"]
         coin_id = currency_map[coin]
 
+        # Buying subtracts cash and adds the purchased coin.
         if side == "BUY":
             cursor.execute(
                 "UPDATE walletbalances SET Balance = Balance - %s WHERE WalletID = %s AND CurrencyID = %s;",
@@ -155,7 +165,7 @@ def record_trade(user_id, wallet_id, coin, side, amount, price, total_usd):
                 VALUES (%s, %s, %s)
                 ON DUPLICATE KEY UPDATE Balance = Balance + VALUES(Balance);
             """, (wallet_id, coin_id, amount))
-        else:  # SELL
+        else:  # Selling adds cash and subtracts the sold coin.
             cursor.execute(
                 "UPDATE walletbalances SET Balance = Balance + %s WHERE WalletID = %s AND CurrencyID = %s;",
                 (total_usd, wallet_id, usd_id),
@@ -171,6 +181,7 @@ def record_trade(user_id, wallet_id, coin, side, amount, price, total_usd):
         """, (user_id, coin_id, side, amount, price))
         order_id = cursor.lastrowid
 
+        # Store the completed trade against its order for reporting.
         cursor.execute("""
             INSERT INTO trades (OrderID, UserID, CurrencyID, Amount, Price, TotalUSD)
             VALUES (%s, %s, %s, %s, %s, %s);
@@ -178,6 +189,7 @@ def record_trade(user_id, wallet_id, coin, side, amount, price, total_usd):
 
         conn.commit()
     except Exception as e:
+        # Roll back balances and trade records together on failure.
         conn.rollback()
         raise e
     finally:

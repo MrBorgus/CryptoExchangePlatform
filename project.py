@@ -97,7 +97,7 @@ class CryptoExchange:
 class User(ABC):
     fee_rate = 0.002
 
-    def __init__(self, username, balance=1000.0, user_id=None, wallet_id=None):
+    def __init__(self, username, balance=0.0, user_id=None, wallet_id=None):
         self.username = username
         self._balance = balance
         self.holdings = {}
