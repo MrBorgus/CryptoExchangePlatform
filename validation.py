@@ -35,11 +35,15 @@ def validate_password(password):
     return str(password)
 
 
-def validate_amount(amount, field_name="Amount", min_value=0.00001):
+def _parse_float(value, field_name):
     try:
-        val = float(amount)
+        return float(value)
     except (TypeError, ValueError):
         raise ValueError(f"{field_name} must be a valid number.")
+
+
+def validate_amount(amount, field_name="Amount", min_value=0.00001):
+    val = _parse_float(amount, field_name)
     if math.isnan(val) or math.isinf(val):
         raise ValueError(f"{field_name} must be a finite number.")
     if val <= 0:
@@ -56,18 +60,12 @@ def validate_user(username, user_type, balance, fee_rate=None):
     if user_type not in {"Standard", "VIP"}:
         raise ValueError("Type of the user must be 'Standard' or 'VIP'.")
 
-    try:
-        balance_val = float(balance)
-    except (TypeError, ValueError):
-        raise ValueError("Balance must be a valid number.")
+    balance_val = _parse_float(balance, "Balance")
     if balance_val < 0:
         raise ValueError("Balance cannot be negative.")
 
     if fee_rate is not None:
-        try:
-            fee_rate = float(fee_rate)
-        except (TypeError, ValueError):
-            raise ValueError("FeeRate must be a valid number.")
+        fee_rate = _parse_float(fee_rate, "FeeRate")
         if fee_rate <= 0 or fee_rate > 1:
             raise ValueError("FeeRate must be between 0 and 1.")
 
