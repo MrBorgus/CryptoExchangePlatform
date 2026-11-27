@@ -23,7 +23,7 @@ def test_register_user(test_db):
     try:
         user_id, wallet_id = register_user("TestUser", "testpass", initial_balance=100.0)
         cursor.execute(
-            "SELECT Username, UserType FROM users WHERE Username = %s",
+            "SELECT Username, UserType FROM Users WHERE Username = %s",
             ("TestUser",),
         )
         result = cursor.fetchone()
@@ -31,10 +31,10 @@ def test_register_user(test_db):
     finally:
         try:
             if wallet_id is not None:
-                cursor.execute("DELETE FROM walletbalances WHERE WalletID = %s", (wallet_id,))
-                cursor.execute("DELETE FROM wallets WHERE WalletID = %s", (wallet_id,))
+                cursor.execute("DELETE FROM WalletBalances WHERE WalletID = %s", (wallet_id,))
+                cursor.execute("DELETE FROM Wallets WHERE WalletID = %s", (wallet_id,))
             if user_id is not None:
-                cursor.execute("DELETE FROM users WHERE UserID = %s", (user_id,))
+                cursor.execute("DELETE FROM Users WHERE UserID = %s", (user_id,))
             conn.commit()
         finally:
             cursor.close()

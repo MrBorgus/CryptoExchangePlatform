@@ -20,7 +20,7 @@ def load_market():
     # Load cryptocurrency symbols and prices into a dictionary.
     conn = get_connection()
     cursor = conn.cursor()
-    cursor.execute("SELECT Symbol, PriceUSD FROM currencies WHERE Symbol != 'USD';")
+    cursor.execute("SELECT Symbol, PriceUSD FROM Currencies WHERE Symbol != 'USD';")
     market = {symbol: float(price) for symbol, price in cursor.fetchall()}
     cursor.close()
     conn.close()
@@ -34,10 +34,10 @@ def load_users():
 
     cursor.execute("""
         SELECT u.UserID, u.Username, u.UserType, w.WalletID, COALESCE(wb.Balance, 0) AS Balance
-        FROM users u
-        JOIN wallets w ON u.UserID = w.UserID
-        LEFT JOIN currencies c ON c.Symbol = 'USD'
-        LEFT JOIN walletbalances wb ON w.WalletID = wb.WalletID AND wb.CurrencyID = c.CurrencyID;
+        FROM Users u
+        JOIN Wallets w ON u.UserID = w.UserID
+        LEFT JOIN Currencies c ON c.Symbol = 'USD'
+        LEFT JOIN WalletBalances wb ON w.WalletID = wb.WalletID AND wb.CurrencyID = c.CurrencyID;
     """)
     rows = cursor.fetchall()
 
@@ -49,8 +49,8 @@ def load_users():
 
         cursor.execute("""
             SELECT c.Symbol, wb.Balance
-            FROM walletbalances wb
-            JOIN currencies c ON wb.CurrencyID = c.CurrencyID
+            FROM WalletBalances wb
+            JOIN Currencies c ON wb.CurrencyID = c.CurrencyID
             WHERE wb.WalletID = %s AND c.Symbol != 'USD' AND wb.Balance > 0;
         """, (r["WalletID"],))
         for h in cursor.fetchall():
@@ -70,11 +70,11 @@ def update_cash_balance(wallet_id, amount, is_deposit=True):
     conn = get_connection()
     cursor = conn.cursor()
     try:
-        cursor.execute("SELECT CurrencyID FROM currencies WHERE Symbol = 'USD';")
+        cursor.execute("SELECT CurrencyID FROM Currencies WHERE Symbol = 'USD';")
         usd_id = cursor.fetchone()[0]
         op = "+" if is_deposit else "-"
         cursor.execute(
-            f"UPDATE walletbalances SET Balance = Balance {op} %s WHERE WalletID = %s AND CurrencyID = %s;",
+            f"UPDATE WalletBalances SET Balance = Balance {op} %s WHERE WalletID = %s AND CurrencyID = %s;",
             (amount, wallet_id, usd_id),
         )
         conn.commit()
@@ -95,24 +95,24 @@ def register_user(username, password, email=None, user_type="Standard", initial_
         if not email:
             email = f"{username.lower().strip()}@cryptox.com"
 
-        cursor.execute("SELECT UserID FROM users WHERE Username = %s OR Email = %s;", (username, email))
+        cursor.execute("SELECT UserID FROM Users WHERE Username = %s OR Email = %s;", (username, email))
         if cursor.fetchone():
             raise ValueError(f"Username '{username}' is already registered.")
 
         cursor.execute(
-            "INSERT INTO users (Username, Email, Password, UserType) VALUES (%s, %s, %s, %s);",
+            "INSERT INTO Users (Username, Email, Password, UserType) VALUES (%s, %s, %s, %s);",
             (username, email, password, user_type),
         )
         user_id = cursor.lastrowid
 
-        cursor.execute("INSERT INTO wallets (UserID) VALUES (%s);", (user_id,))
+        cursor.execute("INSERT INTO Wallets (UserID) VALUES (%s);", (user_id,))
         wallet_id = cursor.lastrowid
 
-        cursor.execute("SELECT CurrencyID FROM currencies WHERE Symbol = 'USD';")
+        cursor.execute("SELECT CurrencyID FROM Currencies WHERE Symbol = 'USD';")
         usd_id = cursor.fetchone()[0]
 
         cursor.execute(
-            "INSERT INTO walletbalances (WalletID, CurrencyID, Balance) VALUES (%s, %s, %s);",
+            "INSERT INTO WalletBalances (WalletID, CurrencyID, Balance) VALUES (%s, %s, %s);",
             (wallet_id, usd_id, initial_balance),
         )
         conn.commit()
@@ -131,7 +131,7 @@ def authenticate_user(username_or_email, password):
     conn = get_connection()
     cursor = conn.cursor(dictionary=True)
     cursor.execute(
-        "SELECT * FROM users WHERE (Username = %s OR Email = %s) AND Password = %s;",
+        "SELECT * FROM Users WHERE (Username = %s OR Email = %s) AND Password = %s;",
         (username_or_email, username_or_email, password),
     )
     user = cursor.fetchone()
@@ -149,7 +149,7 @@ def record_trade(user_id, wallet_id, coin, side, amount, price, total_usd):
     conn = get_connection()
     cursor = conn.cursor()
     try:
-        cursor.execute("SELECT CurrencyID, Symbol FROM currencies WHERE Symbol IN ('USD', %s);", (coin,))
+        cursor.execute("SELECT CurrencyID, Symbol FROM Currencies WHERE Symbol IN ('USD', %s);", (coin,))
         currency_map = {symbol: cid for cid, symbol in cursor.fetchall()}
         usd_id = currency_map["USD"]
         coin_id = currency_map[coin]
@@ -157,33 +157,33 @@ def record_trade(user_id, wallet_id, coin, side, amount, price, total_usd):
         # Buying subtracts cash and adds the purchased coin.
         if side == "BUY":
             cursor.execute(
-                "UPDATE walletbalances SET Balance = Balance - %s WHERE WalletID = %s AND CurrencyID = %s;",
+                "UPDATE WalletBalances SET Balance = Balance - %s WHERE WalletID = %s AND CurrencyID = %s;",
                 (total_usd, wallet_id, usd_id),
             )
             cursor.execute("""
-                INSERT INTO walletbalances (WalletID, CurrencyID, Balance)
+                INSERT INTO WalletBalances (WalletID, CurrencyID, Balance)
                 VALUES (%s, %s, %s)
                 ON DUPLICATE KEY UPDATE Balance = Balance + VALUES(Balance);
             """, (wallet_id, coin_id, amount))
         else:  # Selling adds cash and subtracts the sold coin.
             cursor.execute(
-                "UPDATE walletbalances SET Balance = Balance + %s WHERE WalletID = %s AND CurrencyID = %s;",
+                "UPDATE WalletBalances SET Balance = Balance + %s WHERE WalletID = %s AND CurrencyID = %s;",
                 (total_usd, wallet_id, usd_id),
             )
             cursor.execute(
-                "UPDATE walletbalances SET Balance = Balance - %s WHERE WalletID = %s AND CurrencyID = %s;",
+                "UPDATE WalletBalances SET Balance = Balance - %s WHERE WalletID = %s AND CurrencyID = %s;",
                 (amount, wallet_id, coin_id),
             )
 
         cursor.execute("""
-            INSERT INTO orders (UserID, CurrencyID, OrderType, Status, Amount, Price)
+            INSERT INTO Orders (UserID, CurrencyID, OrderType, Status, Amount, Price)
             VALUES (%s, %s, %s, 'COMPLETED', %s, %s);
         """, (user_id, coin_id, side, amount, price))
         order_id = cursor.lastrowid
 
         # Store the completed trade against its order for reporting.
         cursor.execute("""
-            INSERT INTO trades (OrderID, UserID, CurrencyID, Amount, Price, TotalUSD)
+            INSERT INTO Trades (OrderID, UserID, CurrencyID, Amount, Price, TotalUSD)
             VALUES (%s, %s, %s, %s, %s, %s);
         """, (order_id, user_id, coin_id, amount, price, total_usd))
 

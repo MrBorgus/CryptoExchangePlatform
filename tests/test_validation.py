@@ -39,3 +39,15 @@ def test_validate_user_rejects_invalid_numbers():
         validate_user("Alice", "Standard", "abc")
     with pytest.raises(ValueError, match="FeeRate must be a valid number"):
         validate_user("Alice", "VIP", 100.0, fee_rate="bad")
+
+
+# Block usernames shorter than 3 characters
+def test_validate_username_rejects_too_short():
+    with pytest.raises(ValueError, match="at least 3"):
+        validate_username("ab")
+
+
+# Require initial deposit to be at least $1.00
+def test_validate_amount_rejects_below_minimum():
+    with pytest.raises(ValueError, match="at least 1.0"):
+        validate_amount(0.5, field_name="Initial Deposit", min_value=1.0)

@@ -34,12 +34,14 @@ def _parse_float(value, field_name):
 ## 3. Pytest output
 
 ```
-tests/test_db_integration.py::test_register_user PASSED                  [ 16%]
-tests/test_validation.py::test_validate_username_strips_valid_name PASSED [ 33%]
-tests/test_validation.py::test_validate_username_rejects_spaces PASSED   [ 50%]
-tests/test_validation.py::test_validate_password_rejects_short_password PASSED [ 66%]
-tests/test_validation.py::test_validate_amount_rejects_zero_and_negative PASSED [ 83%]
-tests/test_validation.py::test_validate_user_rejects_invalid_numbers PASSED [100%]
+tests/test_db_integration.py::test_register_user PASSED                  
+tests/test_validation.py::test_validate_username_strips_valid_namePASSED                     [ 14%]
+tests/test_validation.py::test_validate_username_rejects_spaces PASSED                        [ 28%]
+tests/test_validation.py::test_validate_password_rejects_short_password PASSED                [ 42%]
+tests/test_validation.py::test_validate_amount_rejects_zero_and_negative PASSED               [ 57%]
+tests/test_validation.py::test_validate_user_rejects_invalid_numbers PASSED                   [ 71%]
+tests/test_validation.py::test_validate_username_rejects_too_short PASSED                     [ 85%]
+tests/test_validation.py::test_validate_amount_rejects_below_minimum PASSED                   [100%]
 
-6 passed in 2.32s
+7 passed in 0.05s
 ```
