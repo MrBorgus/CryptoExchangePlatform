@@ -1,8 +1,14 @@
+from io import BytesIO
+
 import pytest
+from PIL import Image
 
 from validation import (
     validate_amount,
+    validate_email,
+    validate_full_name,
     validate_password,
+    validate_profile_image,
     validate_user,
     validate_username,
 )
@@ -45,6 +51,33 @@ def test_validate_user_rejects_invalid_numbers():
 def test_validate_username_rejects_too_short():
     with pytest.raises(ValueError, match="at least 3"):
         validate_username("ab")
+
+
+def test_validate_full_name_and_email():
+    assert validate_full_name("  Alex Smith  ") == "Alex Smith"
+    assert validate_email("alex@example.com") == "alex@example.com"
+    with pytest.raises(ValueError, match="Full name is required"):
+        validate_full_name(" ")
+    with pytest.raises(ValueError, match="valid email"):
+        validate_email("not-an-email")
+
+
+def test_validate_profile_image_resizes_to_avatar():
+    source = BytesIO()
+    Image.new("RGB", (32, 24), color="blue").save(source, format="PNG")
+
+    normalized = validate_profile_image(source.getvalue())
+
+    with Image.open(BytesIO(normalized)) as image:
+        assert image.format == "JPEG"
+        assert image.size == (256, 256)
+
+
+def test_validate_profile_image_rejects_invalid_and_oversized_files():
+    with pytest.raises(ValueError, match="valid PNG or JPEG"):
+        validate_profile_image(b"not an image")
+    with pytest.raises(ValueError, match="2 MB or smaller"):
+        validate_profile_image(b"x" * (2 * 1024 * 1024 + 1))
 
 
 # Require initial deposit to be at least $1.00

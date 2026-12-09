@@ -1,6 +1,14 @@
 import pytest
 
-from db import get_connection, register_user, load_users
+from db import (
+    get_connection,
+    load_profile,
+    load_watchlist,
+    load_users,
+    register_user,
+    set_watchlisted,
+    update_profile,
+)
 from project import CryptoExchange
 
 # Point db.get_connection() to the separate crypto2 test database
@@ -147,6 +155,73 @@ def test_record_buy_trade(test_db):
                     "DELETE FROM WalletBalances WHERE WalletID = %s",
                     (wallet_id,),
                 )
+                cursor.execute("DELETE FROM Wallets WHERE WalletID = %s", (wallet_id,))
+            if user_id is not None:
+                cursor.execute("DELETE FROM Users WHERE UserID = %s", (user_id,))
+            conn.commit()
+        finally:
+            cursor.close()
+            conn.close()
+
+
+def test_watchlist_can_be_added_and_removed(test_db):
+    conn = get_connection()
+    cursor = conn.cursor()
+    user_id = None
+    wallet_id = None
+    try:
+        user_id, wallet_id = register_user(
+            "TestWatchlistUser",
+            "testpass",
+            initial_balance=100.0,
+        )
+
+        set_watchlisted(user_id, "BTC", True)
+        assert load_watchlist(user_id) == {"BTC"}
+
+        set_watchlisted(user_id, "BTC", False)
+        assert load_watchlist(user_id) == set()
+    finally:
+        try:
+            if user_id is not None:
+                cursor.execute("DELETE FROM Watchlist WHERE UserID = %s", (user_id,))
+            if wallet_id is not None:
+                cursor.execute("DELETE FROM WalletBalances WHERE WalletID = %s", (wallet_id,))
+                cursor.execute("DELETE FROM Wallets WHERE WalletID = %s", (wallet_id,))
+            if user_id is not None:
+                cursor.execute("DELETE FROM Users WHERE UserID = %s", (user_id,))
+            conn.commit()
+        finally:
+            cursor.close()
+            conn.close()
+
+
+def test_profile_can_be_updated_and_loaded(test_db):
+    conn = get_connection()
+    cursor = conn.cursor()
+    user_id = None
+    wallet_id = None
+    try:
+        user_id, wallet_id = register_user(
+            "TestProfileUser",
+            "testpass",
+            initial_balance=100.0,
+        )
+        avatar = b"profile image bytes"
+
+        update_profile(user_id, "Test Profile", "testprofile@example.com", avatar)
+        profile = load_profile(user_id)
+
+        assert profile["username"] == "TestProfileUser"
+        assert profile["full_name"] == "Test Profile"
+        assert profile["email"] == "testprofile@example.com"
+        assert profile["avatar"] == avatar
+    finally:
+        try:
+            if user_id is not None:
+                cursor.execute("DELETE FROM UserProfiles WHERE UserID = %s", (user_id,))
+            if wallet_id is not None:
+                cursor.execute("DELETE FROM WalletBalances WHERE WalletID = %s", (wallet_id,))
                 cursor.execute("DELETE FROM Wallets WHERE WalletID = %s", (wallet_id,))
             if user_id is not None:
                 cursor.execute("DELETE FROM Users WHERE UserID = %s", (user_id,))

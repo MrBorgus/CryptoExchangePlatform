@@ -6,6 +6,13 @@ CREATE TABLE crypto.Users (
     UserType varchar(50) DEFAULT 'Standard'
 );
 
+CREATE TABLE crypto.UserProfiles (
+    UserID int PRIMARY KEY,
+    FullName varchar(255) NOT NULL,
+    Avatar MEDIUMBLOB,
+    FOREIGN KEY (UserID) REFERENCES crypto.Users(UserID)
+);
+
 CREATE TABLE crypto.Currencies (
     CurrencyID int AUTO_INCREMENT PRIMARY KEY,
     Symbol varchar(10) NOT NULL,

@@ -27,6 +27,146 @@ def load_market():
     return market
 
 
+def load_market_assets():
+    conn = get_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        cursor.execute(
+            "SELECT Symbol, Name FROM Currencies "
+            "WHERE Symbol != 'USD' ORDER BY Symbol;"
+        )
+        return [
+            {
+                "symbol": row["Symbol"],
+                "name": row["Name"],
+            }
+            for row in cursor.fetchall()
+        ]
+    finally:
+        cursor.close()
+        conn.close()
+
+
+def load_watchlist(user_id):
+    conn = get_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute(
+            """
+            SELECT c.Symbol
+            FROM Watchlist w
+            JOIN Currencies c ON c.CurrencyID = w.CurrencyID
+            WHERE w.UserID = %s;
+            """,
+            (user_id,),
+        )
+        return {row[0] for row in cursor.fetchall()}
+    finally:
+        cursor.close()
+        conn.close()
+
+
+def set_watchlisted(user_id, symbol, is_added):
+    conn = get_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute(
+            "SELECT CurrencyID FROM Currencies WHERE Symbol = %s;",
+            (symbol,),
+        )
+        currency = cursor.fetchone()
+        if currency is None:
+            raise ValueError(f"{symbol} is not available in the market.")
+
+        if is_added:
+            cursor.execute(
+                "INSERT IGNORE INTO Watchlist (UserID, CurrencyID) VALUES (%s, %s);",
+                (user_id, currency[0]),
+            )
+        else:
+            cursor.execute(
+                "DELETE FROM Watchlist WHERE UserID = %s AND CurrencyID = %s;",
+                (user_id, currency[0]),
+            )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        cursor.close()
+        conn.close()
+
+
+def load_profile(user_id):
+    conn = get_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        cursor.execute(
+            """
+            SELECT u.Username, u.Email, p.FullName, p.Avatar
+            FROM Users u
+            LEFT JOIN UserProfiles p ON p.UserID = u.UserID
+            WHERE u.UserID = %s;
+            """,
+            (user_id,),
+        )
+        profile = cursor.fetchone()
+        if profile is None:
+            raise ValueError("User profile was not found.")
+        return {
+            "username": profile["Username"],
+            "email": profile["Email"],
+            "full_name": profile["FullName"] or "",
+            "avatar": profile["Avatar"],
+        }
+    finally:
+        cursor.close()
+        conn.close()
+
+
+def update_profile(user_id, full_name, email, avatar=None):
+    conn = get_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute("SELECT UserID FROM Users WHERE UserID = %s FOR UPDATE;", (user_id,))
+        if cursor.fetchone() is None:
+            raise ValueError("User account was not found.")
+
+        cursor.execute(
+            "SELECT UserID FROM Users WHERE Email = %s AND UserID != %s;",
+            (email, user_id),
+        )
+        if cursor.fetchone() is not None:
+            raise ValueError("That email address is already in use.")
+
+        cursor.execute("UPDATE Users SET Email = %s WHERE UserID = %s;", (email, user_id))
+        if avatar is None:
+            cursor.execute(
+                """
+                INSERT INTO UserProfiles (UserID, FullName) VALUES (%s, %s)
+                ON DUPLICATE KEY UPDATE FullName = VALUES(FullName);
+                """,
+                (user_id, full_name),
+            )
+        else:
+            cursor.execute(
+                """
+                INSERT INTO UserProfiles (UserID, FullName, Avatar) VALUES (%s, %s, %s)
+                ON DUPLICATE KEY UPDATE
+                    FullName = VALUES(FullName),
+                    Avatar = VALUES(Avatar);
+                """,
+                (user_id, full_name, avatar),
+            )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        cursor.close()
+        conn.close()
+
+
 def load_users():
     # Rebuild user objects and their positive crypto holdings from database rows.
     conn = get_connection()

@@ -1,5 +1,9 @@
 import math
+import re
+from io import BytesIO
+
 import mysql.connector
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 
 def validate_connection(connection):
@@ -33,6 +37,43 @@ def validate_password(password):
     if len(str(password)) < 4:
         raise ValueError("Password must be at least 4 characters.")
     return str(password)
+
+
+def validate_full_name(full_name):
+    cleaned = str(full_name or "").strip()
+    if not cleaned:
+        raise ValueError("Full name is required.")
+    if len(cleaned) > 255:
+        raise ValueError("Full name must be 255 characters or less.")
+    return cleaned
+
+
+def validate_email(email):
+    cleaned = str(email or "").strip()
+    if len(cleaned) > 254 or not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", cleaned):
+        raise ValueError("Enter a valid email address.")
+    return cleaned
+
+
+def validate_profile_image(image_data):
+    if not image_data:
+        raise ValueError("Choose a profile photo to upload.")
+    if len(image_data) > 2 * 1024 * 1024:
+        raise ValueError("Profile photos must be 2 MB or smaller.")
+
+    try:
+        with Image.open(BytesIO(image_data)) as source:
+            if source.format not in {"JPEG", "PNG"}:
+                raise ValueError("Profile photos must be PNG or JPEG images.")
+            if max(source.size) > 4096:
+                raise ValueError("Profile photos must be no larger than 4096 pixels per side.")
+            image = ImageOps.fit(source.convert("RGB"), (256, 256))
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as error:
+        raise ValueError("Upload a valid PNG or JPEG image.") from error
+
+    output = BytesIO()
+    image.save(output, format="JPEG", quality=85, optimize=True)
+    return output.getvalue()
 
 
 def _parse_float(value, field_name):
