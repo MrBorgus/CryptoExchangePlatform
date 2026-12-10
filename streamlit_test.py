@@ -395,6 +395,31 @@ else:
         with st.container(border=True):
             st.markdown("### Wallet")
             st.metric("USD balance", f"${user.balance:,.2f}")
+            if wallet_msg := st.session_state.pop("wallet_cash_message", None):
+                st.success(wallet_msg)
+            cash_col, dep_col, wit_col = st.columns([2, 1, 1], vertical_alignment="bottom")
+            with cash_col:
+                cash_amount = st.number_input(
+                    "Cash amount ($)",
+                    min_value=0.0,
+                    value=0.0,
+                    step=10.0,
+                    format="%.2f",
+                    key="wallet_cash_amount",
+                )
+            with dep_col:
+                deposit_clicked = st.button("Deposit", key="wallet_deposit", use_container_width=True)
+            with wit_col:
+                withdraw_clicked = st.button("Withdraw", key="wallet_withdraw", use_container_width=True)
+            if deposit_clicked or withdraw_clicked:
+                try:
+                    clean_cash = validate_amount(cash_amount, field_name="Cash amount", min_value=0.01)
+                    st.session_state.wallet_cash_message = (
+                        user.deposit(clean_cash) if deposit_clicked else user.withdraw(clean_cash)
+                    )
+                    st.rerun()
+                except (ValueError, mysql.connector.Error) as error:
+                    st.error(str(error))
             if user.holdings:
                 asset_names = {asset["symbol"]: asset["name"] for asset in assets}
                 for symbol, amount in sorted(user.holdings.items()):
