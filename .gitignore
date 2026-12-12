@@ -2,4 +2,5 @@
 .venv/
 __pycache__/
 .agents/
-AGENTS.md
+.pytest_cache/
+.ruff_cache/

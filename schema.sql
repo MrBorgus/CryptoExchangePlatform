@@ -1,76 +1,66 @@
-CREATE TABLE crypto.Users (
-    UserID int AUTO_INCREMENT PRIMARY KEY,
-    Username varchar(255) NOT NULL,
-    Email varchar(255) NOT NULL,
-    Password varchar(255) NOT NULL,
-    UserType varchar(50) DEFAULT 'Standard'
+CREATE DATABASE IF NOT EXISTS crypto;
+USE crypto;
+
+SET FOREIGN_KEY_CHECKS = 0;
+DROP TABLE IF EXISTS Watchlist;
+DROP TABLE IF EXISTS Trades;
+DROP TABLE IF EXISTS Orders;
+DROP TABLE IF EXISTS WalletBalances;
+DROP TABLE IF EXISTS Wallets;
+DROP TABLE IF EXISTS UserProfiles;
+DROP TABLE IF EXISTS Currencies;
+DROP TABLE IF EXISTS Users;
+SET FOREIGN_KEY_CHECKS = 1;
+
+CREATE TABLE Users (
+    UserID INT AUTO_INCREMENT PRIMARY KEY,
+    Username VARCHAR(50) NOT NULL UNIQUE,
+    Email VARCHAR(255) NOT NULL UNIQUE,
+    FullName VARCHAR(255) NOT NULL DEFAULT '',
+    Password VARCHAR(255) NOT NULL,
+    UserType VARCHAR(20) NOT NULL DEFAULT 'Standard'
 );
 
-CREATE TABLE crypto.UserProfiles (
-    UserID int PRIMARY KEY,
-    FullName varchar(255) NOT NULL,
-    Avatar MEDIUMBLOB,
-    FOREIGN KEY (UserID) REFERENCES crypto.Users(UserID)
+CREATE TABLE Currencies (
+    CurrencyID INT AUTO_INCREMENT PRIMARY KEY,
+    Symbol VARCHAR(10) NOT NULL UNIQUE,
+    Name VARCHAR(100) NOT NULL,
+    PriceUSD DECIMAL(18, 4) NOT NULL DEFAULT 1.0000
 );
 
-CREATE TABLE crypto.Currencies (
-    CurrencyID int AUTO_INCREMENT PRIMARY KEY,
-    Symbol varchar(10) NOT NULL,
-    Name varchar(255) NOT NULL,
-    PriceUSD decimal(18, 4) DEFAULT 1.0000
-);
-
-CREATE TABLE crypto.Wallets (
-    WalletID int AUTO_INCREMENT PRIMARY KEY,
-    UserID int,
-    FOREIGN KEY (UserID) REFERENCES crypto.Users(UserID)
-);
-
-CREATE TABLE crypto.WalletBalances (
-    WalletID int,
-    CurrencyID int,
-    Balance decimal(18, 8) DEFAULT 0,
-    PRIMARY KEY (WalletID, CurrencyID),
-    FOREIGN KEY (WalletID) REFERENCES crypto.Wallets(WalletID),
-    FOREIGN KEY (CurrencyID) REFERENCES crypto.Currencies(CurrencyID)
-);
-
-CREATE TABLE crypto.Orders (
-    OrderID int AUTO_INCREMENT PRIMARY KEY,
-    UserID int,
-    CurrencyID int,
-    OrderType varchar(50),
-    Status varchar(50),
-    Amount decimal(18, 8),
-    Price decimal(18, 4),
-    FOREIGN KEY (UserID) REFERENCES crypto.Users(UserID),
-    FOREIGN KEY (CurrencyID) REFERENCES crypto.Currencies(CurrencyID)
-);
-
-CREATE TABLE crypto.Trades (
-    TradeID int AUTO_INCREMENT PRIMARY KEY,
-    OrderID int,
-    UserID int,
-    CurrencyID int,
-    Amount decimal(18, 8),
-    Price decimal(18, 4),
-    TotalUSD decimal(18, 2),
-    FOREIGN KEY (OrderID) REFERENCES crypto.Orders(OrderID),
-    FOREIGN KEY (UserID) REFERENCES crypto.Users(UserID),
-    FOREIGN KEY (CurrencyID) REFERENCES crypto.Currencies(CurrencyID)
-);
-
-CREATE TABLE crypto.Watchlist (
-    UserID int,
-    CurrencyID int,
+CREATE TABLE WalletBalances (
+    UserID INT NOT NULL,
+    CurrencyID INT NOT NULL,
+    Balance DECIMAL(18, 8) NOT NULL DEFAULT 0,
     PRIMARY KEY (UserID, CurrencyID),
-    FOREIGN KEY (UserID) REFERENCES crypto.Users(UserID),
-    FOREIGN KEY (CurrencyID) REFERENCES crypto.Currencies(CurrencyID)
+    CHECK (Balance >= 0),
+    FOREIGN KEY (UserID) REFERENCES Users(UserID) ON DELETE CASCADE,
+    FOREIGN KEY (CurrencyID) REFERENCES Currencies(CurrencyID)
 );
 
--- Seed basic assets
-INSERT INTO crypto.Currencies (Symbol, Name, PriceUSD) VALUES
-('USD', 'US Dollar', 1.0000),
-('BTC', 'Bitcoin', 90000.0000),
-('ETH', 'Ethereum', 3200.0000),
-('SOL', 'Solana', 210.0000);
+CREATE TABLE Trades (
+    TradeID INT AUTO_INCREMENT PRIMARY KEY,
+    UserID INT NOT NULL,
+    CurrencyID INT NOT NULL,
+    Side VARCHAR(10) NOT NULL,
+    Amount DECIMAL(18, 8) NOT NULL,
+    Price DECIMAL(18, 4) NOT NULL,
+    TotalUSD DECIMAL(18, 8) NOT NULL,
+    CreatedAt TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (UserID) REFERENCES Users(UserID) ON DELETE CASCADE,
+    FOREIGN KEY (CurrencyID) REFERENCES Currencies(CurrencyID)
+);
+
+CREATE TABLE Watchlist (
+    UserID INT NOT NULL,
+    CurrencyID INT NOT NULL,
+    PRIMARY KEY (UserID, CurrencyID),
+    FOREIGN KEY (UserID) REFERENCES Users(UserID) ON DELETE CASCADE,
+    FOREIGN KEY (CurrencyID) REFERENCES Currencies(CurrencyID)
+);
+
+INSERT INTO Currencies (Symbol, Name, PriceUSD) VALUES
+    ('USD', 'US Dollar', 1.0000),
+    ('BTC', 'Bitcoin', 90000.0000),
+    ('ETH', 'Ethereum', 3200.0000),
+    ('SOL', 'Solana', 210.0000);
